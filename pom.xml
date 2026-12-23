@@ -44,7 +44,7 @@
 
         <!-- platform versions -->
         <version.spigot>26.3-R0.1-SNAPSHOT</version.spigot>
-        <version.paper>[26.3.build,)</version.paper>
+        <version.paper>26.4.1.build.83-alpha</version.paper>
         <version.folia>1.21.11-R0.1-SNAPSHOT</version.folia>
     </properties>
 
