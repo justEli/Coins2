@@ -33,7 +33,7 @@ import java.util.function.Function;
  * @since May 01, 2026
  */
 public abstract class EventType implements Listener {
-    private final CoinsCore coins;
+    protected final CoinsCore coins;
     private final String identifier;
     private final FilterContract filterContract; // the filter that is allowed for this event type
 

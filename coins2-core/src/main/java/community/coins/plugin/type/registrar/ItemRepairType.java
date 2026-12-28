@@ -9,10 +9,9 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.inventory.AnvilInventory;
 import org.bukkit.inventory.Inventory;
-import org.bukkit.inventory.InventoryView;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.meta.ItemMeta;
-import org.bukkit.inventory.meta.Repairable;
+import org.bukkit.inventory.meta.Damageable;
+import org.bukkit.inventory.view.AnvilView;
 
 /**
  * @author Eli
@@ -37,14 +36,17 @@ public final class ItemRepairType extends EventType {
         }
 
         Inventory inventory = event.getInventory();
-        if (!(inventory instanceof AnvilInventory anvil)) {
+        if (!(inventory instanceof AnvilInventory anvilInventory) || !(event.getView() instanceof AnvilView view)) {
             return;
         }
 
-        InventoryView view = event.getView();
-        int rawSlot = event.getRawSlot();
+        var location = anvilInventory.getLocation();
+        if (location == null) {
+            return;
+        }
 
         // compare raw slot to the inventory view to make sure we are in the upper inventory
+        int rawSlot = event.getRawSlot();
         if (rawSlot != view.convertSlot(rawSlot)) {
             return;
         }
@@ -54,64 +56,58 @@ public final class ItemRepairType extends EventType {
             return;
         }
 
-        // all three items in the anvil inventory
-        ItemStack[] items = anvil.getContents();
+        ItemStack[] items = anvilInventory.getContents(); // all three items in the anvil inventory
+        ItemStack inputItem = items[0]; // item in the left slot, the input
+        ItemStack middleItem = items[1]; // item in the middle slot
+        ItemStack resultItem = event.getCurrentItem(); // item in the result slot
 
-        // item in the left slot
-        ItemStack leftItem = items[0];
-
-        // item in the right slot
-        ItemStack rightItem = items[1];
-
-        // I do not know if this is necessary
-        if (leftItem == null || rightItem == null) {
-            return;
+        if (inputItem == null || middleItem == null || resultItem == null) {
+            return; // no item in one of the slots
         }
 
-        Material leftType = leftItem.getType();
-        Material rightType = rightItem.getType();
-
-        // if the player is repairing something the ids will be the same
-        if (leftType == Material.AIR || leftType != rightType) {
-            return;
+        Material resultItemType = resultItem.getType();
+        if (inputItem.getType().isAir() || middleItem.getType().isAir() || resultItemType.isAir()) {
+            return; // no item in one of the slots
         }
 
-        // item in the result slot
-        ItemStack result = event.getCurrentItem();
-
-        // check if there is an item in the result slot
-        if (result == null) {
+        // damage must be less in the result slot, otherwise it's not a repair
+        if (!(inputItem.getItemMeta() instanceof Damageable inputMeta)) {
             return;
         }
-
-        ItemMeta meta = result.getItemMeta();
-        if (meta == null) {
+        if (!(resultItem.getItemMeta() instanceof Damageable resultMeta)) {
             return;
         }
-
-        // get the repairable interface to get the repair cost
-        if (!(meta instanceof Repairable repairable)) {
-            return;
+        if (resultMeta.getDamage() >= inputMeta.getDamage()) {
+            return; // damage cannot be equal or more in the result
         }
-
-        int repairCost = repairable.getRepairCost();
 
         // can the player afford to repair the item
-        if (player.getLevel() < repairCost) {
+        int repairCost = view.getRepairCost();
+        if (repairCost >= view.getMaximumRepairCost() || player.getLevel() < repairCost) {
             return;
         }
 
-        if (anvil.getLocation() == null) {
-            return;
-        }
+        int levelBefore = player.getLevel();
+        var block = location.getBlock();
 
-        var block = anvil.getLocation().getBlock();
-        var filter = createFilter()
-            .withInitiatorEntity(player)
-            .withTargetType(rightType)
-            .withLocationWorld(block.getWorld())
-            .withLocationCooldown(block.getLocation());
+        // run the following tick, to check if the anvil is now empty
+        coins.getScheduler().runEntityTaskLater(player, 1L, () -> {
+            ItemStack updatedInputItem = anvilInventory.getContents()[0];
+            if (updatedInputItem != null) {
+                return; // input still there, so repair not successful
+            }
 
-        callEvent(filter, block.getRelative(BlockFace.UP));
+            if (player.getLevel() != levelBefore - repairCost) {
+                return; // levels were not paid
+            }
+
+            var filter = createFilter()
+                .withInitiatorEntity(player)
+                .withTargetType(resultItem.getType())
+                .withLocationWorld(block.getWorld())
+                .withLocationCooldown(block.getLocation());
+
+            callEvent(filter, block.getRelative(BlockFace.UP));
+        });
     }
 }
